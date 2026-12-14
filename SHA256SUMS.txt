@@ -1,0 +1,3 @@
+df3fae86aee27a897e0713f9618fb815de2608dccb72942b2c6447080ab67dff  mediocre_companion_modloader-0.1.2-source.zip
+772fbadb67192b7448d8eae0976dd09d6a6a8309fcafccd53efd6ac166c2588a  mediocre_companion_modloader-0.1.2.zip
+95c1e26541c7dbfe9f453a0ec299ed77b61dc3eb3c410ba6ffc327ddfd593e98  mediocre_companion_modloader.dll

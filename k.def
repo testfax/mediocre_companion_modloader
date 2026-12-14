@@ -1,0 +1,27 @@
+LIBRARY KERNEL32.dll
+EXPORTS
+CloseHandle
+CopyFileW
+CreateDirectoryW
+CreateFileW
+CreateMutexW
+CreateThread
+DisableThreadLibraryCalls
+FindClose
+FindFirstFileW
+FindNextFileW
+GetCurrentProcessId
+GetEnvironmentVariableW
+GetFileAttributesW
+GetLastError
+GetModuleFileNameW
+GetTickCount64
+MoveFileExW
+ReadFile
+ReleaseMutex
+WaitForSingleObject
+WideCharToMultiByte
+WriteFile
+
+GetModuleHandleW
+GetProcAddress

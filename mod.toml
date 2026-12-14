@@ -1,0 +1,4 @@
+name = "Mediocre Companion Modloader"
+version = "0.1.2"
+loader = "4.0.1"
+events = []
