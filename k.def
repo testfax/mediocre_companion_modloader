@@ -25,3 +25,15 @@ WriteFile
 
 GetModuleHandleW
 GetProcAddress
+CreateEventW
+SetEvent
+DeleteFileW
+FlushFileBuffers
+GetFileInformationByHandle
+GetFileSizeEx
+GetProcessHeap
+HeapAlloc
+HeapFree
+ReplaceFileW
+SetFilePointerEx
+VirtualQuery

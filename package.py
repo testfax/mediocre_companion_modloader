@@ -15,13 +15,22 @@ SOURCE_FILES = (
     "README.md",
     "RELEASE_NOTES.md",
     "BUILD_INFO.md",
+    "RUNTIME_NOTES.md",
     "build.sh",
     "build.bat",
     "package.py",
     "mediocre_companion_modloader.c",
+    "ini_enable.c",
+    "ini_enable.h",
+    "runtime_luau.c",
+    "runtime_luau.h",
     "chkstk.s",
     "k.def",
+    "ntdll.def",
     "mod.toml",
+    "tests/test_ini_enable.c",
+    "tests/test_runtime_luau.py",
+    "tests/test_menu_resolver.py",
 )
 
 
