@@ -3,18 +3,20 @@
 | Item | Value |
 | --- | --- |
 | Author | Medi0cr3 |
-| Version | 0.1.3 |
+| Version | 0.1.4 |
 | Platform | Windows x64 |
 | Loader | Keem's Dirt Town Mod Loader 4.0.1 |
 
 Keep native format 2 vehicle mods in the game's `Mods` folder with the rest of your pack. The companion installs missing native mods into existing Dirt Town account mod folders, updates copies it manages, and requests the game's native Reload action at the main menu.
 
-Version 0.1.3 also enables `extended luau` in the game's `mod_configs/mod_loader.ini`. On the verified original Keem 4.0.1 binary, it asks the existing loader to initialize Luau during the same launch, before the companion synchronizes and reloads the native vehicle pack. It does not replace or patch `version.dll`.
+Version 0.1.4 fixes staging when pack folders contain the companion's own `.dtpackmanager` ownership file. The source marker is ignored during copying and comparison. A fresh marker is created after staged files are verified, so distributing a previously managed mod folder no longer requires removing that file by hand.
+
+The companion also enables `extended luau` in the game's `mod_configs/mod_loader.ini`. On the verified original Keem 4.0.1 binary, it asks the existing loader to initialize Luau during the same launch, before the companion synchronizes and reloads the native vehicle pack. It does not replace or patch `version.dll`.
 
 ## Install
 
 1. With Dirt Town closed, keep your existing original Keem Mod Loader 4.0.1 installation.
-2. Extract `mediocre_companion_modloader-0.1.3.zip` into the folder containing `dirttown.exe`. Replace the two files in the existing companion folder when upgrading.
+2. Extract `mediocre_companion_modloader-0.1.4.zip` into the folder containing `dirttown.exe`. Replace both the companion DLL and `mod.toml` in the existing companion folder when upgrading.
 3. Keep the native vehicle folders in your pack's `Mods` directory and launch Dirt Town normally.
 4. Let the main menu appear before entering a world. Configuration, activation, and synchronization run once during the first main-menu callback reached by the companion.
 
@@ -50,6 +52,7 @@ The companion scans existing numeric account folders under `%APPDATA%/Dirt Town`
 - Installs missing native mods and updates copies marked as managed by this companion.
 - Adopts an unmanaged copy only when its files already match the pack. Differing unmanaged copies are logged and skipped.
 - Uses staged copies and byte-for-byte comparison before replacement. Previous copies and incomplete staging folders remain outside the native mod scan directory.
+- Ignores ordinary `.dtpackmanager` files in pack contents and file comparisons; preserves strict ownership checks before replacing differing installed copies. A directory or reparse point with that name is rejected.
 - Skips copies carrying recognized Workshop or Keem ownership markers, and preserves installed versions that compare as newer dotted numeric versions.
 - Copies flat native-mod files; source subdirectories are skipped.
 
@@ -70,6 +73,8 @@ If the main-menu hook or activation checks fail, the companion logs the reason. 
 - `Mods/mediocre_companion_modloader.log`: configuration, activation, synchronization, and hook setup; replaced each launch.
 - `Mods/modloader.log`: mirrored messages and any later idle-fallback Reload submission.
 
+Staging diagnostics identify copy/enumeration/directory-creation failures and their captured Windows error codes. Verification and rejected-entry errors identify the affected paths. A scan with staging failures ends with `Synchronization finished with staging failures; see details above`; a reload request does not mean every mod succeeded.
+
 Successful newly enabled activation is logged as:
 
 ```text
@@ -88,8 +93,8 @@ The complete C implementation, import definitions, stack-probe assembly, tests, 
 
 The output is `build/mediocre_companion_modloader.dll`. Run `python3 package.py` after building to create the runtime ZIP, source ZIP, standalone DLL, and checksums in `dist`. Python is needed for packaging and the optional binary-fixture tests, not to run the mod.
 
-The build and focused parser/binary-validation tests passed. Windows filesystem replacement, private initializer execution, and actual gameplay have **not** been executed in the preparation environment. See [BUILD_INFO.md](BUILD_INFO.md) for the exact checks and limitations.
+The Windows DLL build and focused synchronization regression tests passed. The synchronization tests execute the production functions against deterministic Win32 filesystem shims on a Linux host; they do not execute Windows filesystem APIs or the game. See [BUILD_INFO.md](BUILD_INFO.md) for the exact checks and limitations.
 
 ## Source distribution
 
-Source is provided alongside the compiled package in [Releases](https://github.com/testfax/mediocre_companion_modloader/releases). No license has been selected for this repository.
+Complete source accompanies this package in the source ZIP. Published versions are available in [Releases](https://github.com/testfax/mediocre_companion_modloader/releases). No license has been selected for this repository.

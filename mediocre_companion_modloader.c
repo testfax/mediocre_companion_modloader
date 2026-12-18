@@ -1,4 +1,4 @@
-/* mediocre_companion_modloader 0.1.3 - Windows x64, freestanding Win32. */
+/* mediocre_companion_modloader 0.1.4 - Windows x64, freestanding Win32. */
 #include "ini_enable.h"
 #include "runtime_luau.h"
 typedef unsigned long D; typedef int B; typedef unsigned short W; typedef void* H; typedef unsigned long long U;
@@ -24,6 +24,7 @@ typedef struct {int version; const char* loader_version; unsigned char* game;
 static const API* ml;
 static const char modname[]="mediocre_companion_modloader";
 static unsigned reload_candidates;
+static unsigned staging_failures;
 static volatile int pending;
 static volatile int startup_pending;
 static H startup_event;
@@ -156,6 +157,18 @@ static void arm_reload(void){
  __atomic_store_n(&pending,1,__ATOMIC_RELEASE);
  logline("One native Reload action armed",0);
 }
+static void log_winerror(const char*what,const W*path,D error){
+ char text[256],digits[20];unsigned n=0,k=0;
+ while(*what&&n<200)text[n++]=*what++;
+ const char*prefix=" (Win32 ";while(*prefix)text[n++]=*prefix++;
+ do{digits[k++]=(char)('0'+error%10);error/=10;}while(error&&k<sizeof(digits));
+ while(k)text[n++]=digits[--k];
+ text[n++]=')';text[n++]=':';text[n++]=' ';text[n]=0;
+ logline(text,path);
+}
+static void log_entry(const char*what,const W*base,const W*name){
+ P p;logline(what,join(p,base,name)?p:base);
+}
 static B reserved(const W*s){return eq(s,L"workshop.toml")||eq(s,L".workshop.toml")||eq(s,L".modloader")||eq(s,L".dtpackmanager");}
 static B protected(const W*p){P f; const W* names[]={L"workshop.toml",L".workshop.toml",L".modloader"};for(int i=0;i<3;i++){if(!join(f,p,names[i])||exists(f))return 1;}return 0;}
 static int readtext(const W*p,char*b,D cap){if(!plain(p))return -1;H h=CreateFileW(p,0x80000000,7,0,3,0,0);if(h==BAD)return -1;D n=0;B ok=ReadFile(h,b,cap-1,&n,0);CloseHandle(h);if(!ok||n==cap-1)return -1;b[n]=0;return (int)n;}
@@ -166,14 +179,112 @@ static B native(const W*p,char*ver){P f;char v[64];ver[0]=0;if(!join(f,p,L"mod.t
 static B numeric(const char*s,D*v){for(int i=0;i<4;i++)v[i]=0;int i=0;if(!*s)return 0;while(*s){if(i==4||*s<'0'||*s>'9')return 0;while(*s>='0'&&*s<='9'){if(v[i]>1000000)return 0;v[i]=v[i]*10+*s++-'0';}i++;if(!*s)return 1;if(*s++!='.'||!*s)return 0;}return 1;}
 static int comparever(const char*a,const char*b){D x[4],y[4];if(!numeric(a,x)||!numeric(b,y))return 2;for(int i=0;i<4;i++){if(x[i]>y[i])return 1;if(x[i]<y[i])return -1;}return 0;}
 static B samefile(const W*a,const W*b){if(!plain(a)||!plain(b))return 0;H x=CreateFileW(a,0x80000000,7,0,3,0,0),y=CreateFileW(b,0x80000000,7,0,3,0,0);B ok=0;if(x!=BAD&&y!=BAD){for(;;){D n,m;if(!ReadFile(x,buf1,sizeof(buf1),&n,0)||!ReadFile(y,buf2,sizeof(buf2),&m,0)||n!=m)break;if(!n){ok=1;break;}D i=0;while(i<n&&buf1[i]==buf2[i])i++;if(i<n)break;}}if(x!=BAD)CloseHandle(x);if(y!=BAD)CloseHandle(y);return ok;}
-/* Native format 2 is flat. Skip source subdirectories as Keem does. */
-static B inventory(const W*a,const W*b,B copying,B reverse){P pat,x,y;FD d;if(!folder(a)||!folder(b)||!join(pat,a,L"*"))return 0;H h=FindFirstFileW(pat,&d);if(h==BAD)return 0;B ok=1;do{if(dots(d.name))continue;if(d.a&RP){ok=0;break;}if(reserved(d.name)){if(reverse&&eq(d.name,L".dtpackmanager"))continue;ok=0;break;}if(d.a&DIR){if(reverse){ok=0;break;}continue;}if(!join(x,a,d.name)||!join(y,b,d.name)){ok=0;break;}if(copying&&!CopyFileW(x,y,1)){ok=0;break;}if(!samefile(x,y)){ok=0;break;}}while(FindNextFileW(h,&d));if(ok&&GetLastError()!=18)ok=0;FindClose(h);return ok;}
+/* Native format 2 is flat. Skip source subdirectories as Keem does.
+   Our ordinary ownership file is local bookkeeping, never pack payload.
+   Ignore it in either comparison direction and create a fresh marker only
+   after staging succeeds. Reparse points and marker directories still fail. */
+static B inventory(const W*a,const W*b,B copying,B reverse){
+ P pat,x,y;FD d;
+ if(!folder(a)||!folder(b)||!join(pat,a,L"*")){
+   if(copying){logline("staging inventory paths invalid; source: ",a);logline("staging destination: ",b);}
+   return 0;
+ }
+ H h=FindFirstFileW(pat,&d);
+ if(h==BAD){D error=GetLastError();if(copying)log_winerror("staging enumeration failed",a,error);return 0;}
+ B ok=1;
+ do{
+   if(dots(d.name))continue;
+   if(d.a&RP){
+     if(copying)log_entry("staging rejected reparse entry: ",a,d.name);
+     ok=0;break;
+   }
+   if(eq(d.name,L".dtpackmanager")){
+     if(d.a&DIR){
+       if(copying)log_entry("staging ownership marker is a directory: ",a,d.name);
+       ok=0;break;
+     }
+     continue;
+   }
+   if(reserved(d.name)){
+     if(copying)log_entry("staging rejected protected metadata: ",a,d.name);
+     ok=0;break;
+   }
+   if(d.a&DIR){if(reverse){ok=0;break;}continue;}
+   if(!join(x,a,d.name)||!join(y,b,d.name)){
+     if(copying)log_entry("staging path is too long: ",a,d.name);
+     ok=0;break;
+   }
+   if(copying&&!CopyFileW(x,y,1)){
+     D error=GetLastError();
+     log_winerror("staging copy failed",x,error);
+     logline("staging destination: ",y);
+     ok=0;break;
+   }
+   if(!samefile(x,y)){
+     if(copying){logline("staging file verification failed; source: ",x);logline("staging destination: ",y);}
+     ok=0;break;
+   }
+ }while(FindNextFileW(h,&d));
+ D error=GetLastError();
+ if(ok&&error!=18){if(copying)log_winerror("staging enumeration failed",a,error);ok=0;}
+ FindClose(h);return ok;
+}
 static B current(const W*a,const W*b){return inventory(a,b,0,0)&&inventory(b,a,0,1);}
 static const char stamp[]="DirtTownModPackManager v1\n";
 static B managed(const W*p){P f;char v[64];if(!join(f,p,L".dtpackmanager")||readtext(f,v,sizeof(v))!=(int)(sizeof(stamp)-1))return 0;for(unsigned i=0;i<sizeof(stamp);i++)if(v[i]!=stamp[i])return 0;return 1;}
 static B mark(const W*p){P f;if(!join(f,p,L".dtpackmanager"))return 0;H h=CreateFileW(f,0x40000000,0,0,1,0,0);if(h==BAD)return 0;D n=0;B ok=WriteFile(h,stamp,sizeof(stamp)-1,&n,0);CloseHandle(h);return ok&&n==sizeof(stamp)-1&&managed(p);}
 static void suffix(W*p,U v){unsigned n=len(p);W rev[24];int i=0;do{rev[i++]=(W)(48+v%10);v/=10;}while(v);if(n+i+2>=N)return;p[n++]=L'.';while(i)p[n++]=rev[--i];p[n]=0;}
-static void sync(const W*src,const W*mods,const W*work,const W*name){P dst,stage,old;char sv[64],dv[64];if(!native(src,sv)||protected(src))return;if(!join(dst,mods,name)||!join(stage,work,name)||!join(old,work,name))return;unsigned n=len(old);if(n+10>=N)return;const W*s=L".previous";for(unsigned i=0;i<=len(s);i++)old[n+i]=s[i];suffix(stage,GetCurrentProcessId());suffix(stage,GetTickCount64());if(!exists(dst)&&folder(old)&&managed(old)&&!protected(old)){if(!MoveFileExW(old,dst,8)){logline("recovery failed: ",dst);return;}}B replacing=exists(dst);if(replacing){if(!folder(dst)||protected(dst)){logline("protected, skipped: ",dst);return;}if(current(src,dst)){if(!managed(dst)&&!mark(dst))logline("identical but ownership marker not written: ",dst);else {logline("current: ",dst);reload_candidates++;}return;}if(!native(dst,dv)){logline("invalid installed manifest, skipped: ",dst);return;}if(!managed(dst)){logline("unmanaged conflict, skipped: ",dst);return;}if(comparever(dv,sv)==1){logline("newer installed version, skipped: ",dst);return;}if(exists(old)){P archived; if(!join(archived,work,name))return;suffix(archived,GetCurrentProcessId());suffix(archived,GetTickCount64());suffix(archived,1);if(!folder(old)||!managed(old)||protected(old)||!MoveFileExW(old,archived,8)){logline("backup conflict: ",old);return;}}}if(!CreateDirectoryW(stage,0)||!inventory(src,stage,1,0)||!current(src,stage)||!mark(stage)){logline("staging failed (retained outside mods): ",stage);return;}if(replacing&&!MoveFileExW(dst,old,8)){logline("backup failed: ",dst);return;}if(!MoveFileExW(stage,dst,8)){logline("install failed: ",dst);if(replacing&&!MoveFileExW(old,dst,8))logline("restore failed; backup: ",old);return;}logline(replacing?"updated: ":"installed: ",dst);reload_candidates++;}
+static void sync(const W*src,const W*mods,const W*work,const W*name){
+ P dst,stage,old;char sv[64],dv[64];
+ if(!native(src,sv)||protected(src))return;
+ if(!join(dst,mods,name)||!join(stage,work,name)||!join(old,work,name))return;
+ unsigned n=len(old);if(n+10>=N)return;
+ const W*s=L".previous";for(unsigned i=0;i<=len(s);i++)old[n+i]=s[i];
+ suffix(stage,GetCurrentProcessId());suffix(stage,GetTickCount64());
+ if(!exists(dst)&&folder(old)&&managed(old)&&!protected(old)){
+   if(!MoveFileExW(old,dst,8)){logline("recovery failed: ",dst);return;}
+ }
+ B replacing=exists(dst);
+ if(replacing){
+   if(!folder(dst)||protected(dst)){logline("protected, skipped: ",dst);return;}
+   if(current(src,dst)){
+     if(!managed(dst)&&!mark(dst))logline("identical but ownership marker not written: ",dst);
+     else{logline("current: ",dst);reload_candidates++;}
+     return;
+   }
+   if(!native(dst,dv)){logline("invalid installed manifest, skipped: ",dst);return;}
+   if(!managed(dst)){logline("unmanaged conflict, skipped: ",dst);return;}
+   if(comparever(dv,sv)==1){logline("newer installed version, skipped: ",dst);return;}
+   if(exists(old)){
+     P archived;if(!join(archived,work,name))return;
+     suffix(archived,GetCurrentProcessId());suffix(archived,GetTickCount64());suffix(archived,1);
+     if(!folder(old)||!managed(old)||protected(old)||!MoveFileExW(old,archived,8)){
+       logline("backup conflict: ",old);return;
+     }
+   }
+ }
+ if(!CreateDirectoryW(stage,0)){
+   D error=GetLastError();log_winerror("staging directory creation failed",stage,error);
+   goto staging_failed;
+ }
+ if(!inventory(src,stage,1,0))goto staging_failed;
+ if(!current(src,stage)){
+   logline("staging final inventory verification failed: ",stage);goto staging_failed;
+ }
+ if(!mark(stage)){
+   logline("staging ownership marker creation or verification failed: ",stage);goto staging_failed;
+ }
+ if(replacing&&!MoveFileExW(dst,old,8)){logline("backup failed: ",dst);return;}
+ if(!MoveFileExW(stage,dst,8)){
+   logline("install failed: ",dst);
+   if(replacing&&!MoveFileExW(old,dst,8))logline("restore failed; backup: ",old);
+   return;
+ }
+ logline(replacing?"updated: ":"installed: ",dst);reload_candidates++;return;
+staging_failed:
+ staging_failures++;
+ logline("staging failed (retained outside mods): ",stage);
+}
 static B digits(const W*s){if(!*s)return 0;while(*s){if(*s<48||*s>57)return 0;s++;}return 1;}
 static void profile(const W*p){P mods,work,pat,src;FD f;if(!join(mods,p,L"mods")||!join(work,p,L".dt-pack-manager")||!join(pat,root,L"*"))return;if(!exists(mods))CreateDirectoryW(mods,0);if(!exists(work))CreateDirectoryW(work,0);if(!folder(mods)||!folder(work)){logline("invalid profile paths: ",p);return;}H h=FindFirstFileW(pat,&f);if(h==BAD)return;do{if(f.name[0]==L'.'||f.name[0]==L'_'||!(f.a&DIR)||(f.a&RP))continue;if(join(src,root,f.name))sync(src,mods,work,f.name);}while(FindNextFileW(h,&f));FindClose(h);}
 static void run_startup(B on_menu_thread){
@@ -200,7 +311,8 @@ static void run_startup(B on_menu_thread){
    FindClose(h);
  }
  if(!profiles)logline("No numeric account profile found; synchronization unavailable",0);
- logline("Synchronization finished",0);arm_reload();
+ logline(staging_failures?"Synchronization finished with staging failures; see details above":"Synchronization finished",0);
+ arm_reload();
 }
 static D worker(void*unused){
  (void)unused;P log;
@@ -214,7 +326,7 @@ static D worker(void*unused){
  if(!n)goto done;game_root[n-1]=0;bind(game_root);
  if(!join(root,game_root,L"mods")||!folder(root)||!join(log,root,L"mediocre_companion_modloader.log"))goto done;
  logh=CreateFileW(log,0x40000000,1,0,2,0,0);
- logline("mediocre_companion_modloader 0.1.3 starting",0);
+ logline("mediocre_companion_modloader 0.1.4 starting",0);
  if(ml && ml->Subscribe){
    int tick=ml->Subscribe(modname,1,(void*)event_probe);
    int frame=ml->Subscribe(modname,2,(void*)event_probe);

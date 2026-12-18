@@ -1,4 +1,10 @@
-# Build information for v0.1.3
+# Build information for v0.1.4
+
+## Baseline and scope
+
+The baseline is the complete released v0.1.3 source at commit `b8fb38d5de1b73f5ef52c712808a4211688a8ee4`. All 21 baseline repository files were verified against their Git blob hashes before editing.
+
+Version 0.1.4 changes ordinary `.dtpackmanager` source-file handling, staging diagnostics, the staging-failure completion message, version labels, and the related tests/documentation. The original ownership stamp and installed-copy validation are retained. `ini_enable.c`, `ini_enable.h`, `runtime_luau.c`, `runtime_luau.h`, the menu resolver/hook, import definitions, stack probe, and build commands are unchanged.
 
 ## Toolchain
 
@@ -8,46 +14,46 @@
 - Linker: the matching `lld-link` from that distribution.
 - Recipe: `build.sh`; equivalent Windows commands are in `build.bat`.
 - Packaging: `python3 package.py`.
-- Imported system libraries: `KERNEL32.dll`, `ntdll.dll` (the Windows structured-exception handler).
-- No separately installed CRT is required.
-- Linker timestamp and ZIP timestamps are fixed for repeatability with the same toolchain.
-- Unwind tables are enabled for all C translation units, including helpers called inside structured exception handlers.
+- Imported system libraries: `KERNEL32.dll` and `ntdll.dll`.
+- No separately installed C runtime is required.
+- Linker and ZIP timestamps are fixed for repeatability with the same toolchain.
+- Unwind tables remain enabled for all C translation units.
 
-The source is based on companion v0.1.2, commit `5c3cccd2c032bec4e217d11f62a80f1b590f63e4`. Version 0.1.3 adds INI configuration and guarded normal calls into the original loader, and moves startup synchronization onto the main-menu thread. Existing synchronization rules, ownership stamp, base menu signatures, and idle-action fallback remain in place. A separate validated native return contract permits a one-invocation startup Reload before menu input.
+## Checks for this build
 
-## Checks performed
+- Successful Windows x64 compilation, freestanding link, and PE architecture/import inspection.
+- Independent static review of the source-marker fix, destination protections, last-error capture, and synchronization control flow.
+- Twenty focused synchronization tests passed. Nineteen cases use the fixed production C and one baseline test executes both the unmarked control and the original marked-source failure against released v0.1.3.
+- Fresh installs and managed updates create the companion's own fresh ownership marker; source marker bytes are never copied. Repeat scans do not reinstall unchanged payloads.
+- Tests verify case-insensitive exact-name matching, source and destination marker type rejection, protected/unmanaged/newer destination preservation, comparisons spanning multiple 64 KiB chunks, and an injected copy failure that retains the installed copy.
+- The copy-failure test deliberately changes the thread's simulated last-error value during logging/cleanup and confirms that the original Windows error 5 is still reported with the failing filename.
+- Runtime ZIP integrity, exact two-file layout, source completeness, manifest/DLL version labels, and generated checksums were verified.
+- The source ZIP was extracted into a fresh directory and rebuilt with the recorded toolchain. The resulting DLL matched the install ZIP's DLL byte for byte.
 
-- Windows x64 compilation and successful freestanding link.
-- PE architecture and system-library import inspection.
-- 81 configuration-transform assertions passed on the native C test host, including missing/disabled/enabled values, duplicate effective keys, comments, encodings, line endings, and rejection boundaries.
-- Seven runtime-validation test groups passed with the actual original loader as a read-only fixture. These cover published SHA-256 vectors, incremental and padding cases, file identity, mapped executable/unwind data, original private bindings, corrupt or truncated input rejection, and legitimate mutable-state changes.
-- Sixteen menu/return-layout test methods passed against both supplied game builds (`25c710534b58` and `3c3449b46d64`). These compile the actual C resolver, layout checks, and native result constructor, covering altered and ambiguous signatures, relative calls, unwind bounds, caller and constructor contracts, guarded output memory, and idle fallback when only the extra layout checks fail. Game files were read as data and remained unchanged.
-- Runtime ZIP integrity and exact two-file installation layout, source completeness, version agreement, and generated checksums were checked during packaging.
-- The delivered source archive was extracted into a fresh directory and rebuilt with the recorded toolchain. Its DLL matched the runtime ZIP's DLL byte for byte.
+## Reproduce the synchronization regression
 
-The original loader fixture is not redistributed. Its SHA-256 is:
-
-```text
-b5da5abb61960d9dfe9a087bc6b225b9198847c0bb45df249fceb285435c2546
-```
-
-## Run the focused tests
-
-On a host with a native C compiler and Python 3, from the source directory:
+From the source directory on a Linux host with Python 3 and GCC or Clang:
 
 ```sh
-cc -std=c11 -O2 -Wall -Wextra -Werror ini_enable.c tests/test_ini_enable.c -o /tmp/mcm-ini-tests
-/tmp/mcm-ini-tests
-python3 tests/test_runtime_luau.py --loader /path/to/original/version.dll -v
-python3 tests/test_menu_resolver.py --game /path/to/dirttown.exe -v
+python3 tests/test_sync.py
 ```
 
-The binary-fixture tests read and map bytes for validation; they do not execute the Windows DLL or game. Omitting `--loader` runs only the hashing tests and skips the original-image tests. Repeat `--game` to check multiple game fixtures. `tests/test_ini_enable.c` also contains Windows filesystem integration tests for a Windows build environment; those branches were not executed here.
+This executes 19 fixed-code scenarios and skips only the optional baseline comparison. To demonstrate the old failure as well:
+
+```sh
+python3 tests/test_sync.py --baseline /path/to/v0.1.3/mediocre_companion_modloader.c
+```
+
+The baseline directory must also contain the headers from its original source archive. The harness includes the selected production C file unchanged and discards unused Windows/game entry points at link time. Its deterministic in-memory Win32 filesystem shims exercise production logic without reading or modifying any player installation.
+
+## Existing tests retained
+
+The previous configuration, loader-identity, and menu-resolver tests remain in the source package. They were not rerun for this file-synchronization-only change; their production implementations are unchanged from v0.1.3. The original v0.1.3 validation results were 81 configuration-transform assertions, seven loader-validation groups, and sixteen menu/layout methods against its supplied game fixtures. Those historical results are not a claim of testing a new game or loader build.
 
 ## Validation limits
 
-No Windows executable, loader private initializer, or Dirt Town session was executed in the preparation environment. A local Wine smoke test was blocked by the environment's IPC permissions before any test executable ran. Static binary checks and native-host tests do not establish that the same-launch activation succeeds in gameplay.
+No actual Windows filesystem API, private loader initializer, or Dirt Town gameplay session was executed for this build. The new regression suite verifies synchronization logic under its explicit filesystem model; it does not simulate every Windows permission, sharing, antivirus, or network-filesystem behavior.
 
-The intended first-launch success condition is the companion log confirming the initialized Lua API and sandbox hook, followed by native Reload submission in `Mods/modloader.log` and successful vehicle behavior in game. The code does not label an INI update alone as successful runtime activation.
+The existing private Luau activation path remains pinned to the original verified Keem 4.0.1 loader. An already-active compatible public Lua API does not need those private calls. The game resolver remains signature-based. This update makes no additional compatibility claim for future game or loader changes.
 
-No original `version.dll` file was modified or included in the package.
+No original `version.dll` was modified or included.

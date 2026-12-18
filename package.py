@@ -31,6 +31,8 @@ SOURCE_FILES = (
     "tests/test_ini_enable.c",
     "tests/test_runtime_luau.py",
     "tests/test_menu_resolver.py",
+    "tests/test_sync.py",
+    "tests/sync_win32_harness.c",
 )
 
 
